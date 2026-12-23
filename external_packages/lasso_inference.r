@@ -10,7 +10,6 @@
 library(Matrix);
 library(glmnet);
 library(expm);
-library(flare);
 
 SoftThreshold <- function( x, lambda ) {
 #
@@ -288,6 +287,31 @@ NoiseSd <- function( yh, A, n ){
 }
 
 
+SqrtLasso <- function( X, y, lambda, intercept = TRUE, maxiter = 200, tol = 1e-6 ){
+#
+# Square root Lasso: minimise sqrt(RSS/n) + lambda * ||theta||_1.
+#
+# The original code called flare::slim at a single value of lambda. With correlated columns that
+# stops far from the minimum, so we solve the same problem with glmnet instead: the solution is
+# the Lasso with penalty lambda*sigma, where sigma = sqrt(RSS/n) at that solution.
+#
+# Returns: the intercept (0 if intercept = FALSE) followed by the p coefficients
+#
+  y <- as.numeric(y);
+  path <- glmnet(X, y, intercept = intercept, standardize = FALSE, lambda.min.ratio = 0.002, thresh = 1e-10);
+  sigma <- sd(y);
+  for (iter in 1:maxiter) {
+    theta <- as.vector(coef(path, s = lambda*sigma, exact = TRUE, x = X, y = y,
+                            intercept = intercept, standardize = FALSE, thresh = 1e-10));
+    sigma.new <- sqrt(mean((y - theta[1] - X %*% theta[-1])^2));
+    if (abs(sigma.new - sigma) <= tol*sigma.new)
+      return (theta);
+    sigma <- sigma.new;
+  }
+  warning("Square root Lasso did not converge");
+  return (theta);
+}
+
 Lasso <- function( X, y, lambda = NULL, intercept = TRUE){
 #
 # Compute the Lasso estimator:
@@ -299,20 +323,20 @@ Lasso <- function( X, y, lambda = NULL, intercept = TRUE){
    
   if  (is.null(lambda)){
     lambda <- sqrt(qnorm(1-(0.1/p))/n);
-    outLas <- slim(X,y,lambda=c(lambda),method="lq",q=2,verbose=FALSE);
+    theta <- SqrtLasso(X, y, lambda, intercept);
                                         # Objective : sqrt(RSS/n) +lambda *penalty
     if (intercept==TRUE) {
-      return (c(as.vector(outLas$intercept),as.vector(outLas$beta)))
+      return (theta);
     }  else {
-      return (as.vector(outLas$beta));
+      return (theta[2:(p+1)]);
     }
   } else {
     outLas <- glmnet(X, y, family = c("gaussian"), alpha =1, intercept = intercept );
                                         # Objective :1/2 RSS/n +lambda *penalty
     if (intercept==TRUE){
-      return (as.vector(coef(Las,s=lambda)));
+      return (as.vector(coef(outLas,s=lambda)));
     } else {
-      return (as.vector(coef(Las,s=lambda))[2:(p+1)]);
+      return (as.vector(coef(outLas,s=lambda))[2:(p+1)]);
     }
   }
 }
@@ -601,7 +625,7 @@ SSLassok <- function (X, y, k, alpha=0.05, lambda = NULL, mu = NULL, intercept =
   }  
              
   returnList <- list("beta_hat" = unbiased.Lasso,
-                     "cov_hat" = A/n,
+                     "cov_hat" = A/n * outer(col.norm[1:k], col.norm[1:k]),   # on the original column scale
                      'addlength' = addlength
            )
   return(returnList)

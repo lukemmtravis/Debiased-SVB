@@ -51,7 +51,9 @@ param_list = list(p1 = param_set_1, p2 = param_set_2,
 # For comparison to frequentist methods
 fits = list(isvb = isvb.fit, 
             mf = mf.fit,
-            zz = zz.fit,
+            zz.hdi = zz.hdi.fit,
+            zz.ldpe = zz.ldpe.fit,
+            zz.rldpe = zz.rldpe.fit,
             jm = jm.fit)
 
 
@@ -99,6 +101,6 @@ res_tex = kable(formatted_results, format = 'latex', booktabs = TRUE,
              align = 'rcccc',
              row.names=TRUE,
              # digits = c(1,1,3,3),
-             linesep = c('', '', '', '\\hline'))
+             linesep = c(rep('', length(fits) - 1), '\\hline'))
 writeLines(as.character(res_tex), "results/experiment_results.tex")
 

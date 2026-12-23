@@ -603,29 +603,145 @@ mf.fit = function(X, Y, n_samples = 1000, lambda = NA, k = 1){
 #     			fit_time=as.numeric(difftime(t_2, t_1, units = 'secs'))))
 # }
 
-zz.fit = function(X, Y, k = 1){
-	# Fit the ZZ method
+scaled.lasso.lse = function(X, Y){
+	# Scaled lasso followed by least squares on the selected columns, which Zhang & Zhang (2014)
+	# use for the initial estimate of beta and of the noise level.
+	#
+	# Args:
+	#   X: n x p design matrix
+	#   Y: response vector of length n
+	# Returns: list with
+	#   beta:  estimate of the whole parameter (length p)
+	#   sigma: estimate of the noise standard deviation, using n - |selected columns| degrees of freedom
+	n = dim(X)[1]
+	p = dim(X)[2]
+	Y = as.numeric(Y)
+	col_scale = sqrt(colSums(X^2)/n)
+	X_std = sweep(X, 2, col_scale, '/')
+	lambda_0 = sqrt(2*log(p)/n)
+
+	# The scaled lasso is the fixed point of beta = lasso(lambda_0*sigma), sigma = ||Y - X beta||/sqrt(n).
+	path = glmnet(X_std, Y, intercept=FALSE, standardize=FALSE, thresh=1e-9)
+	sigma = sqrt(mean(Y^2))
+	converged = FALSE
+	for(iter in c(1:200)){
+		beta = as.numeric(coef(path, s=lambda_0*sigma, exact=TRUE, x=X_std, y=Y,
+		                       intercept=FALSE, standardize=FALSE, thresh=1e-9))[-1]
+		sigma_new = sqrt(mean((Y - X_std %*% beta)^2))
+		converged = abs(sigma_new - sigma) <= 1e-5*sigma_new
+		sigma = sigma_new
+		if(converged) break
+	}
+	if(!converged) warning('Scaled lasso did not converge.')
+
+	S = which(beta != 0)
+	if(length(S) > 0 && length(S) < n){
+		refit = lm.fit(X_std[,S,drop=FALSE], Y)
+		beta[S] = ifelse(is.na(refit$coefficients), 0, refit$coefficients)
+		sigma = sqrt(sum(refit$residuals^2)/(n - refit$rank))
+	}
+	return(list(beta=beta/col_scale, sigma=sigma))
+}
+
+zz.score.vector = function(x_1, X_minus_1, eta_star, kappa_0 = 0.25, kappa_1 = 0.5){
+	# Compute the score vector z_1 with the penalty selection algorithm of Zhang & Zhang (2014),
+	# Section 2.3: z_1 is the residual of a lasso regression of x_1 on X_minus_1.
+	#
+	# Args:
+	#   x_1:       the column of interest
+	#   X_minus_1: the other columns, standardised to have norm sqrt(n)
+	#   eta_star:  target bound for the bias factor, sqrt(2 log p) in their paper
+	#   kappa_0:   allowed relative increase of the noise factor (1/4 in their simulations)
+	#   kappa_1:   relaxation of the bias bound, used only if no penalty attains it
+	# Returns: the score vector z_1 (length n)
+	path = glmnet(X_minus_1, x_1, intercept=FALSE, standardize=FALSE,
+	              nlambda=200, lambda.min.ratio=0.005, thresh=1e-9)
+	Z = x_1 - as.matrix(X_minus_1 %*% path$beta)
+	z_norms = sqrt(colSums(Z^2))
+	bias_factor = apply(abs(crossprod(X_minus_1, Z)), 2, max)/z_norms
+	noise_factor = z_norms/abs(colSums(Z*x_1))
+
+	# Step 1: largest penalty whose bias factor meets the bound. Penalties are in decreasing order.
+	if(all(bias_factor > eta_star)){
+		eta_star = (1 + kappa_1)*min(bias_factor)
+	}
+	first = which(bias_factor <= eta_star)[1]
+	# Step 2: smallest penalty that inflates the noise factor by at most 1 + kappa_0
+	chosen = max(which(noise_factor <= (1 + kappa_0)*noise_factor[first]))
+	return(Z[,chosen])
+}
+
+zz.ldpe.fit = function(X, Y, k = 1, n_restricted = 0){
+	# Fit the low-dimensional projection estimator (LDPE) of Zhang & Zhang (2014) for beta_1.
+	#
+	# Args:
+	#   X, Y:         design matrix and response
+	#   k:            only k = 1 is implemented
+	#   n_restricted: number m of columns most correlated with x_1 that are projected out before
+	#                 computing the score vector. 0 gives the LDPE and m > 0 the restricted LDPE.
+	# Returns: list with beta_hat, CI (95% confidence interval) and fit_time (seconds)
 	if(k != 1){
 		stop('Only implemented for k = 1')
 	}
+	t_1 = Sys.time()
 	n = dim(X)[1]
 	p = dim(X)[2]
-	t_1 = Sys.time()
-	gamma = 0.95
-	cv_fit = cv.glmnet(X, Y)
-	beta_lasso = glmnet(X, Y,lambda =cv_fit$lambda.min)$beta
-	X_minus_1 = X[,-1]
-	cv_fit_gamma = cv.glmnet(x = X_minus_1, y = X[,1])
-	gamma_hat = glmnet(x = X_minus_1, y = X[,1], lambda = cv_fit_gamma$lambda.min)$beta
-	
-	z_1 = as.matrix(X[,1] - X_minus_1 %*% gamma_hat)
-	beta_hat = as.numeric(beta_lasso[1] + t(z_1)%*%(Y - X%*%beta_lasso)/(t(z_1)%*%X[,1]))
-	CI = c(beta_hat - qnorm((1+gamma)/2)/sqrt(t(z_1) %*% z_1),
-	     beta_hat + qnorm((1+gamma)/2)/sqrt(t(z_1) %*% z_1))
+	x_1 = X[,1]
+	init = scaled.lasso.lse(X, Y)
+
+	W = X[,-1]
+	W = sweep(W, 2, sqrt(colSums(W^2)/n), '/')
+	x_1_proj = x_1
+	if(n_restricted > 0){
+		restricted = order(abs(crossprod(W, x_1)), decreasing=TRUE)[1:n_restricted]
+		Q = qr.Q(qr(W[,restricted]))
+		x_1_proj = as.numeric(x_1 - Q %*% crossprod(Q, x_1))
+		W = W[,-restricted]
+		W = W - Q %*% crossprod(Q, W)
+	}
+	z_1 = zz.score.vector(x_1_proj, W, eta_star=sqrt(2*log(p)))
+
+	z_1_x_1 = sum(z_1*x_1)
+	beta_hat = init$beta[1] + sum(z_1*(Y - X %*% init$beta))/z_1_x_1
+	std_err = init$sigma*sqrt(sum(z_1^2))/abs(z_1_x_1)
+	CI = beta_hat + c(-1, 1)*qnorm(0.975)*std_err
 	t_2 = Sys.time()
 	return(list(beta_hat=beta_hat,
-    			CI=CI,
-    			fit_time=as.numeric(difftime(t_2, t_1, units = 'secs'))))
+				CI=CI,
+				fit_time=as.numeric(difftime(t_2, t_1, units = 'secs'))))
+}
+
+zz.rldpe.fit = function(X, Y, k = 1){
+	# Fit the restricted LDPE of Zhang & Zhang (2014), with m = 4 as in their simulations.
+	# Arguments and return value as in zz.ldpe.fit.
+	return(zz.ldpe.fit(X, Y, k=k, n_restricted=4))
+}
+
+zz.hdi.fit = function(X, Y, k = 1){
+	# Fit the desparsified lasso with hdi::lasso.proj and its default settings (initial lasso with
+	# cross-validated lambda.1se, and the matching noise estimate).
+	#
+	# lasso.proj computes a score vector for all p columns, which is far too slow for simulations.
+	# We only need the first, so we compute that one and pass it through the argument Z. The penalty
+	# is chosen by cross-validation for column 1 alone, where the package shares one penalty
+	# between all columns. The other columns of Z are placeholders and do not affect beta_1.
+	#
+	# Arguments and return value as in zz.ldpe.fit.
+	if(k != 1){
+		stop('Only implemented for k = 1')
+	}
+	t_1 = Sys.time()
+	X_std = scale(X)
+	cv_fit = cv.glmnet(X_std[,-1], X_std[,1])
+	Z = X_std
+	Z[,1] = X_std[,1] - predict(cv_fit, X_std[,-1], s='lambda.min')
+	fit = hdi::lasso.proj(X, as.numeric(Y), Z=Z, suppress.grouptesting=TRUE)
+	beta_hat = as.numeric(fit$bhat[1])
+	CI = beta_hat + c(-1, 1)*qnorm(0.975)*as.numeric(fit$se[1])
+	t_2 = Sys.time()
+	return(list(beta_hat=beta_hat,
+				CI=CI,
+				fit_time=as.numeric(difftime(t_2, t_1, units = 'secs'))))
 }
 
 jm.fit = function(X, Y, k = 1){
@@ -1039,29 +1155,19 @@ volume = function(fit){
 #### Utility Functions ####
 
 cov.adj = function(mat, add_length, chi_zval){
-  # Adjust covariance matrix with an add_length - required for JM method.
-  svd_mat = svd(mat)
-  evals = svd_mat$d
-  V = svd_mat$u
- 
-
-  if(min(svd(V**2)$d) < 1e-15){
-  	# happens with very small probability, in this case cannot add length correctly in
-  	# e1 and e2 directions, as both dimension are lengthened simultaneously
-  	lambda_tilde = evals + add_length
-  }else{
-  	# below adds length in directions of canonical basis (correct)
-	  M_inv = solve(mat)
-	  ys = 1/diag(M_inv) + 2*add_length*sqrt(1/(chi_zval * diag(M_inv))) + add_length**2/chi_zval
-  	# cat('mat:  \n', mat,  '\n-------\n')
-	  # cat('V**2: \n', V**2, '\n-------\n')
-	  # cat('1/ys: \n', 1/ys, '\n-------\n')
-	  lambda_tilde_inverse= solve(V**2, 1/ys)
-	  lambda_tilde = abs(1/lambda_tilde_inverse)	
-  }
-  
-  adj_mat = V %*% diag(lambda_tilde) %*% t(V)
-  return(adj_mat)
+	# Widen the JM confidence ellipsoid to allow for the bias of their estimator.
+	#
+	# The ellipsoid {v : v' solve(mat) v <= chi_zval} extends sqrt(chi_zval*mat[i,i]) along axis i.
+	# We rescale each axis so that it extends add_length[i] further, as in the one-dimensional JM
+	# interval. This keeps the correlations and always gives a valid covariance matrix.
+	#
+	# Args:
+	#   mat:        k x k covariance matrix of the estimator
+	#   add_length: bias bound for each of the k coordinates
+	#   chi_zval:   chi-squared quantile that defines the region
+	# Returns: the adjusted k x k covariance matrix
+	axis_scale = 1 + add_length/sqrt(chi_zval*diag(mat))
+	return(mat * outer(axis_scale, axis_scale))
 }
 
 compute_level_sets = function(cent=NA, mat=NA, name, fit = NA){
@@ -1121,7 +1227,7 @@ compute_level_sets = function(cent=NA, mat=NA, name, fit = NA){
 #### Experiment Functions ####
 
 sample_fits = function(n, p, s0, noise_var=1, noise='gaussian',
-					   fits = list(isvb=isvb.fit, zz=zz.fit, jm=jm.fit),
+					   fits = list(isvb=isvb.fit, zz.hdi=zz.hdi.fit, jm=jm.fit),
 					   beta_0_1 = NA, signal_size = NA, signal_scheme = 'normal',
 					   feature_correlation = 0, block_size = NA, rescale_first_column = FALSE, AR = FALSE, randomized_coords=TRUE,
 					   k=1,
@@ -1191,7 +1297,7 @@ sample_fits = function(n, p, s0, noise_var=1, noise='gaussian',
 }
 
 estimate_stats = function(n, p, s0, beta_0_1, noise_var=1, noise='gaussian',
-					   fits = list(isvb=isvb.fit, zz=zz.fit, jm=jm.fit),
+					   fits = list(isvb=isvb.fit, zz.hdi=zz.hdi.fit, jm=jm.fit),
 					   signal_size = NA, signal_scheme = 'normal',
 					   feature_correlation = 0, block_size = NA, rescale_first_column = FALSE, AR = FALSE, randomized_coords=TRUE,
 					   n_replicates = 100, mc.cores = 1,

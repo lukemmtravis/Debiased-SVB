@@ -24,7 +24,9 @@ lambda_hat=sqrt(71*log(4088)/6)
 fits = list(
             isvb = function(X, Y, k) isvb.fit(X, Y, lambda=lambda_hat, k=k),
             mf = mf.fit,
-            zz = zz.fit,
+            zz.hdi = zz.hdi.fit,
+            zz.ldpe = zz.ldpe.fit,
+            zz.rldpe = zz.rldpe.fit,
             # br = br23.fit,
             jm = jm.fit,
             oracle = oracle.fit
@@ -75,7 +77,7 @@ res_tex = kable(formatted_results, format = 'latex', booktabs = TRUE,
              align = 'rcccc',
              row.names=TRUE,
              # digits = c(1,1,3,3),
-             linesep = c('', '','', '', '', '', '\\hline'))
+             linesep = c(rep('', length(fits) - 1), '\\hline'))
 writeLines(as.character(res_tex), "results/riboflavin_experiment.tex")
 
 
