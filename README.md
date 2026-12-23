@@ -15,7 +15,7 @@ This repo contains functions to fit the methods explored in our paper.
 
 * `example.R` contains an example of how to make simulated data and fit various methods to it.
 
-* The scripts below produce the simulation tables. Run them from the root of the repository, for example `CORES=4 Rscript experiment.R`. The environment variable `N_REPLICATES` sets the number of simulated datasets. The noise level is treated as known. Each script sets its random seeds, saves the metrics of every dataset in `results/raw`, and writes a LaTeX table to `results`.
+* The scripts below produce the simulation tables. Run them from the root of the repository, for example `CORES=4 Rscript experiment.R`. The environment variable `N_REPLICATES` sets the number of simulated datasets. The noise level is estimated in every simulation. Each script sets its random seeds, saves the metrics of every dataset in `results/raw`, and writes a LaTeX table to `results`.
 
   * `experiment.R`: one-dimensional simulations, Table 1 of the paper.
   * `experiment_k.R`: multi-dimensional simulations with autoregressive correlation, Table 2 of the paper.

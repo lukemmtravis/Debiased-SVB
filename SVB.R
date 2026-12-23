@@ -14,6 +14,10 @@ library(sparsevb)
 # library(sparsevb2) Must install this and load sparsevb2 if want to use mf2.fit.
 source('external_packages/lasso_inference.r')
 
+# By default glmnet stops its path of penalties once 99.9% of the variance is explained. With strong
+# signals and correlated columns that is before the penalty that cross-validation should choose.
+glmnet.control(fdev=0, devmax=1)
+
 #### Data Generation Functions ####
 
 make_Sigma = function(p, rho, block_size=NA, AR=FALSE){
@@ -611,6 +615,21 @@ mf.fit = function(X, Y, n_samples = 1000, lambda = NA, k = 1){
 #     			fit_time=as.numeric(difftime(t_2, t_1, units = 'secs'))))
 # }
 
+estimate.sigma = function(X, Y){
+	# Estimate the noise standard deviation by ||Y - X beta||/sqrt(n - s - 1), where beta is the
+	# cross-validated lasso with an intercept and s its number of non-zero coefficients.
+	# We take the penalty with the smallest cross-validation error (lambda.min) among those that
+	# select at most n/2 columns, because the estimate is unstable when s is close to n.
+	n = dim(X)[1]
+	Y = as.numeric(Y)
+	cv_fit = cv.glmnet(X, Y, lambda.min.ratio=0.001)
+	allowed = which(cv_fit$nzero <= n/2)
+	lambda = cv_fit$lambda[allowed[which.min(cv_fit$cvm[allowed])]]
+	residuals = Y - predict(cv_fit, X, s=lambda)
+	s_hat = cv_fit$nzero[cv_fit$lambda == lambda]
+	return(as.numeric(sqrt(sum(residuals^2)/(n - s_hat - 1))))
+}
+
 scaled.lasso.lse = function(X, Y){
 	# Scaled lasso followed by least squares on the selected columns, which Zhang & Zhang (2014)
 	# use for the initial estimate of beta and of the noise level.
@@ -679,7 +698,7 @@ zz.score.vector = function(x_1, X_minus_1, eta_star, kappa_0 = 0.25, kappa_1 = 0
 	return(Z[,chosen])
 }
 
-zz.ldpe.fit = function(X, Y, k = 1, n_restricted = 0, sigma = 1){
+zz.ldpe.fit = function(X, Y, k = 1, n_restricted = 0, sigma = NA){
 	# Fit the low-dimensional projection estimator (LDPE) of Zhang & Zhang (2014) for beta_1.
 	#
 	# Args:
@@ -687,8 +706,8 @@ zz.ldpe.fit = function(X, Y, k = 1, n_restricted = 0, sigma = 1){
 	#   k:            only k = 1 is implemented
 	#   n_restricted: number m of columns most correlated with x_1 that are projected out before
 	#                 computing the score vector. 0 gives the LDPE and m > 0 the restricted LDPE.
-	#   sigma:        noise standard deviation used in the interval. The simulations rescale the data
-	#                 so that it is 1. NA uses the scaled lasso estimate, as Zhang & Zhang do.
+	#   sigma:        noise standard deviation used in the interval. By default it is estimated by the
+	#                 scaled lasso followed by least squares, as Zhang & Zhang do.
 	# Returns: list with beta_hat, CI (95% confidence interval) and fit_time (seconds)
 	if(k != 1){
 		stop('Only implemented for k = 1')
@@ -730,27 +749,36 @@ zz.rldpe.fit = function(X, Y, k = 1){
 	return(zz.ldpe.fit(X, Y, k=k, n_restricted=4))
 }
 
-zz.hdi.fit = function(X, Y, k = 1, sigma = 1){
-	# Fit the desparsified lasso with hdi::lasso.proj and its default settings (initial lasso with
-	# cross-validated lambda.1se).
+zz.hdi.fit = function(X, Y, k = 1){
+	# Fit the desparsified lasso with hdi::lasso.proj, following its default recipe: the initial
+	# estimate is the cross-validated lasso with lambda.1se, and its residuals give the noise level.
 	#
-	# lasso.proj computes a score vector for all p columns, which is far too slow for simulations.
-	# We only need the first, so we compute that one and pass it through the argument Z. The penalty
-	# is chosen by cross-validation for column 1 alone, where the package shares one penalty
-	# between all columns. The other columns of Z are placeholders and do not affect beta_1.
+	# We pass two quantities to lasso.proj instead of letting it compute them:
+	#   - the initial estimate, so that the path of penalties is long enough (lambda.min.ratio),
+	#   - the score vector of column 1. The package computes one for all p columns, which is far too
+	#     slow for simulations. The penalty is chosen by cross-validation for column 1 alone, where
+	#     the package shares one penalty between all columns. The other columns of Z are
+	#     placeholders and do not affect beta_1.
 	#
-	# sigma is the noise standard deviation, 1 in the simulations. NULL uses the package's estimate.
-	# Other arguments and return value as in zz.ldpe.fit.
+	# Arguments and return value as in zz.ldpe.fit.
 	if(k != 1){
 		stop('Only implemented for k = 1')
 	}
 	t_1 = Sys.time()
+	n = dim(X)[1]
+	Y = as.numeric(Y)
 	X_std = scale(X)
-	cv_fit = cv.glmnet(X_std[,-1], X_std[,1])
+	cv_init = cv.glmnet(X_std, Y, lambda.min.ratio=0.001)
+	coef_init = as.numeric(coef(cv_init, s='lambda.1se'))
+	residuals = Y - predict(cv_init, X_std, s='lambda.1se')
+	sigma_hat = sqrt(sum(residuals^2)/(n - sum(coef_init != 0)))
+
+	cv_score = cv.glmnet(X_std[,-1], X_std[,1])
 	Z = X_std
-	Z[,1] = X_std[,1] - predict(cv_fit, X_std[,-1], s='lambda.min')
-	# lasso.proj warns whenever sigma is supplied, which is intended here.
-	fit = suppressWarnings(hdi::lasso.proj(X, as.numeric(Y), Z=Z, sigma=sigma, suppress.grouptesting=TRUE))
+	Z[,1] = X_std[,1] - predict(cv_score, X_std[,-1], s='lambda.min')
+	# lasso.proj warns whenever the noise level is supplied. Here it matches the initial estimate.
+	fit = suppressWarnings(hdi::lasso.proj(X, Y, betainit=coef_init[-1], sigma=sigma_hat, Z=Z,
+	                                       suppress.grouptesting=TRUE))
 	beta_hat = as.numeric(fit$bhat[1])
 	CI = beta_hat + c(-1, 1)*qnorm(0.975)*as.numeric(fit$se[1])
 	t_2 = Sys.time()
@@ -1265,10 +1293,11 @@ sample_fits = function(n, p, s0, noise_var=1, noise='gaussian',
 	Y = dat$Y
 	beta_0 = dat$beta_0	
 
-	# The noise level is treated as known. Every method is fitted to data rescaled to have noise
-	# variance 1, and assumes that value.
-	X_scaled = X/sqrt(noise_var)
-	Y_scaled = Y/sqrt(noise_var)
+	# Rescale the data by an estimate of the noise level. The fits then assume noise variance 1,
+	# except for the ZZ methods, which estimate the noise level themselves.
+	sigma_hat = estimate.sigma(X, Y)
+	X_scaled = X/sigma_hat
+	Y_scaled = Y/sigma_hat
 
 	# use anonymous functions to place 'oracle' quantities as necessary
 	if('oracle' %in% names(fits)){
