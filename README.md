@@ -24,6 +24,8 @@ This repo contains functions to fit the methods explored in our paper.
   * `mean_v_sample.R`: table and figure in the supplement on replacing the nuisance samples by their posterior mean.
   * `riboflavin_experiment.R`: simulated responses with the riboflavin covariates in the supplement. `N_COLUMNS` sets the number of columns that take turns as the column of interest.
 
+* `paper_tables.R` turns the results in `results/raw` into LaTeX tables with the layout of the paper, `results/paper_*.tex`. Run it after the scripts above.
+
 * `set_plots.R` draws the 2-dimensional credible regions in the paper and the three related figures in the supplement.
 
 * `set_plots_sandbox.R` and `visualisation.R` draw further figures that are not in the paper. `visualisation.R` needs `SASGibbsSampler.cpp`, which is not in this repository.
