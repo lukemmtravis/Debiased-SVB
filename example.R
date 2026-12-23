@@ -1,5 +1,4 @@
-rm(list=ls())
-setwd("/Users/lmt15/Documents/phd/Variational Inference/paper_codes")
+# Run from the root of the repository: Rscript example.R
 source('SVB.R')
 
 n = 100
