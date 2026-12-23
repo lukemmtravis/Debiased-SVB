@@ -21,10 +21,16 @@ param_list = list(
        feature_correlation = 0.5, noise_var = 1),
   iv = list(n = 200, p = 800, s0 = 3, beta_0_1 = 2*log(200), signal_size = 2*log(200), signal_scheme = NA,
        feature_correlation = 0.5, noise_var = 1),
-  v = list(n = 200, p = 800, s0 = 10, beta_0_1 = 2*log(200), signal_size = 2*log(200), signal_scheme = NA,
+  v = list(n = 200, p = 800, s0 = 3, beta_0_1 = log(200)^2, signal_size = log(200)^2, signal_scheme = NA,
        feature_correlation = 0.5, noise_var = 1),
   vi = list(n = 200, p = 800, s0 = 10, beta_0_1 = 2*log(200), signal_size = 2*log(200), signal_scheme = NA,
-       feature_correlation = 0, noise_var = 1))
+       feature_correlation = 0, noise_var = 1),
+  # Scenario (v) was once labelled with 10 active features. The variational fit often fails in that setting, so
+  # we keep it for reference, for both readings of its signal size 'log n^2'.
+  v_s10 = list(n = 200, p = 800, s0 = 10, beta_0_1 = 2*log(200), signal_size = 2*log(200), signal_scheme = NA,
+       feature_correlation = 0.5, noise_var = 1),
+  v_s10_strong = list(n = 200, p = 800, s0 = 10, beta_0_1 = log(200)^2, signal_size = log(200)^2, signal_scheme = NA,
+       feature_correlation = 0.5, noise_var = 1))
 
 # I-SVB and the Laplace and Gaussian versions with prior standard deviation 1 and 4.
 fits = list(isvb = isvb.fit,

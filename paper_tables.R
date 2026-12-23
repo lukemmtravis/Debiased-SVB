@@ -124,8 +124,13 @@ write_table('results/paper_priors.tex', 'priors_', list(
   ii = '$(100, 1000, 3, 2\\log n, 2\\log n, 0, 1)$',
   iii = '$(200, 800, 3, \\log n, \\log n, 0.5, 1)$',
   iv = '$(200, 800, 3, 2\\log n, 2\\log n, 0.5, 1)$',
-  v = '$(200, 800, 10, 2\\log n, 2\\log n, 0.5, 1)$',
+  v = '$(200, 800, 3, (\\log n)^2, (\\log n)^2, 0.5, 1)$',
   vi = '$(200, 800, 10, 2\\log n, 2\\log n, 0, 1)$'), header_1d, highlight=FALSE)
+
+# Scenario (v) with 10 active features, where the variational fit often fails. See experiment_priors.R.
+write_table('results/paper_priors_s10.tex', 'priors_', list(
+  v_s10 = '$(200, 800, 10, 2\\log n, 2\\log n, 0.5, 1)$',
+  v_s10_strong = '$(200, 800, 10, (\\log n)^2, (\\log n)^2, 0.5, 1)$'), header_1d, highlight=FALSE)
 
 write_table('results/paper_vb_mean.tex', 'vb_mean', list('$(100, 200, 10, \\log n, \\log n, 0, 1)$'), header_1d,
             replicates=1000, highlight=FALSE)
