@@ -1,13 +1,10 @@
 library(ggplot2)
 library(glmnet)
 library(latex2exp)
-library(purrr)
 library(tidyverse)
-library(mcmc)
 library(VGAM)
 library(mvtnorm)
 library(truncnorm)
-library(pbapply)
 library(parallel)
 
 library(sparsevb)

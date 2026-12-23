@@ -7,9 +7,10 @@
 # "Confidence intervals and hypothesis testing for high-dimensional regression"
 # 2013, arXiv:1306.3171
 #
+# Changes for our paper: the versions for the first coordinate or the first k coordinates, and SqrtLasso.
+#
 library(Matrix);
 library(glmnet);
-library(expm);
 
 SoftThreshold <- function( x, lambda ) {
 #
@@ -25,6 +26,7 @@ SoftThreshold <- function( x, lambda ) {
   }
 }
 
+# One row of InverseLinfty for a given mu, by coordinate descent.
 InverseLinftyOneRow <- function ( sigma, i, mu, maxiter=50, threshold=1e-2 ) {
   p <- nrow(sigma);
   rho <- max(abs(sigma[i,-i])) / sigma[i,i];
@@ -76,6 +78,9 @@ InverseLinftyOneRow <- function ( sigma, i, mu, maxiter=50, threshold=1e-2 ) {
   return(returnlist)
 }
 
+# Approximate inverse M of the p x p sample covariance sigma. Row i minimises m' sigma m subject to
+# |sigma m - e_i| <= mu in every coordinate. If mu is NULL, the smallest feasible value on a grid with
+# ratio resol is used.
 InverseLinfty <- function(sigma, n, resol=1.5, mu=NULL, maxiter=50, threshold=1e-2, verbose = TRUE) {
   isgiven <- 1;
   if (is.null(mu)){
@@ -140,6 +145,7 @@ InverseLinfty <- function(sigma, n, resol=1.5, mu=NULL, maxiter=50, threshold=1e
   return(M)
 }
 
+# InverseLinfty for the first row of M only. Returns a vector of length p.
 InverseLinftyFirstCoord <- function(sigma, n, resol=1.5, mu=NULL, maxiter=50, threshold=1e-2, verbose = TRUE) {
   isgiven <- 1;
   if (is.null(mu)){
@@ -204,8 +210,8 @@ InverseLinftyFirstCoord <- function(sigma, n, resol=1.5, mu=NULL, maxiter=50, th
   return(M[1,])
 }
 
+# InverseLinfty for the first k rows of M only.
 InverseLinftyKCoords <- function(sigma, n, k, resol=1.5, mu=NULL, maxiter=50, threshold=1e-2, verbose = TRUE) {
-  # Compute M[1:k,]
   isgiven <- 1;
   if (is.null(mu)){
     isgiven <- 0;
@@ -269,6 +275,8 @@ InverseLinftyKCoords <- function(sigma, n, k, resol=1.5, mu=NULL, maxiter=50, th
   return(M)
 }
 
+# Noise standard deviation and number of large coefficients, from the unbiased estimates yh with
+# covariance A/n.
 NoiseSd <- function( yh, A, n ){
   ynorm <- sqrt(n)*(yh/sqrt(diag(A)));
   sd.hat0 <- mad(ynorm);
@@ -442,7 +450,8 @@ SSLasso <- function (X, y, alpha=0.05, lambda = NULL, mu = NULL, intercept = TRU
 SSLassoFirstCoord <- function (X, y, alpha=0.05, lambda = NULL, mu = NULL, intercept = FALSE, 
                      resol=1.3, maxiter=50, threshold=1e-2, verbose = TRUE) {
 #
-# Compute confidence intervals and p-values.
+# Confidence interval for the first coefficient only. Assumes noise variance 1 and does not
+# widen the interval for the remaining bias. See SSLassoFirstCoordAdjusted for that.
 #
 # Args:
 #   X     :  design matrix
@@ -456,13 +465,9 @@ SSLassoFirstCoord <- function (X, y, alpha=0.05, lambda = NULL, mu = NULL, inter
 #   verbose : verbose?
 #
 # Returns:
-#   noise.sd: Estimate of the noise standard deviation
-#   norm0   : Estimate of the number of 'significant' coefficients
-#   coef    : Lasso estimated coefficients
-#   unb.coef: Unbiased coefficient estimates
-#   low.lim : Lower limits of confidence intervals
-#   up.lim  : upper limit of confidence intervals
-#   pvals   : p-values for the coefficients            
+#   unb.coef: Unbiased estimate of the first coefficient
+#   low.lim : Lower limit of the confidence interval
+#   up.lim  : Upper limit of the confidence interval
 #
   p <- ncol(X);
   n <- nrow(X);
@@ -487,37 +492,21 @@ SSLassoFirstCoord <- function (X, y, alpha=0.05, lambda = NULL, mu = NULL, inter
   }else{
   tmp <- 0
   }
-  # if ((n>=2*p)&&(tmp>=1e-4)){
-  #   M <- solve(sigma.hat)
-  # }else{
-  #   M <- InverseLinfty(sigma.hat, n, resol=resol, mu=mu, maxiter=maxiter, threshold=threshold, verbose=verbose);
-  # }
   M1 = InverseLinftyFirstCoord(sigma.hat, n, resol=resol, mu=mu, maxiter=maxiter, threshold=threshold, verbose=verbose)
   
   unbiased.Lasso <- as.numeric(htheta[1] + (M1%*%t(Xb)%*%(y - Xb %*% htheta))/n);
   
   A <- t(M1) %*% sigma.hat %*% M1;
-  # noise <- NoiseSd(unbiased.Lasso, A, n );
   s.hat <- 1 ;
   
   interval.sizes <- qnorm(1-(alpha/2))*s.hat*sqrt(diag(A))/(sqrt(n));
 
-  # if  (is.null(lambda)){
-  #   lambda <- s.hat*sqrt(qnorm(1-(0.1/p))/n);
-  # }
   
   addlength <- rep(0,1);
   MM <- M1%*%sigma.hat - 1;
-  # for (i in 1:1){
-  #   effectivemuvec <- sort(abs(MM[i,]),decreasing=TRUE);
-  #   effectivemuvec <- effectivemuvec[0:(noise$nz-1)];
-  #   addlength[i] <- sqrt(sum(effectivemuvec*effectivemuvec))*lambda;
-  # }  
  
-  # htheta <- htheta*col.norm;
   unbiased.Lasso <- unbiased.Lasso*col.norm[1];
   interval.sizes <- interval.sizes*col.norm[1];
-  # addlength <- addlength*col.norm;
 
   if (intercept==TRUE){
     htheta <- htheta[2:pp];
@@ -525,7 +514,6 @@ SSLassoFirstCoord <- function (X, y, alpha=0.05, lambda = NULL, mu = NULL, inter
     interval.sizes <- interval.sizes[2:pp];
     addlength <- addlength[2:pp];
   }  
- # p.vals <- 2*(1-pnorm(sqrt(n)*abs(unbiased.Lasso)/(s.hat*col.norm[(pp-p+1):pp]*sqrt(diag(A[(pp-p+1):pp,(pp-p+1):pp])))))
              
   returnList <- list("unb.coef" = unbiased.Lasso,
                      "low.lim" = unbiased.Lasso - interval.sizes,
@@ -538,7 +526,7 @@ SSLassoFirstCoord <- function (X, y, alpha=0.05, lambda = NULL, mu = NULL, inter
 SSLassok <- function (X, y, k, alpha=0.05, lambda = NULL, mu = NULL, intercept = FALSE, 
                      resol=1.3, maxiter=50, threshold=1e-2, verbose = FALSE) {
 #
-# Compute confidence intervals and p-values.
+# Estimates and covariance matrix for the first k coefficients only. Assumes noise variance 1.
 #
 # Args:
 #   X     :  design matrix
@@ -553,13 +541,9 @@ SSLassok <- function (X, y, k, alpha=0.05, lambda = NULL, mu = NULL, intercept =
 #   verbose : verbose?
 #
 # Returns:
-#   noise.sd: Estimate of the noise standard deviation
-#   norm0   : Estimate of the number of 'significant' coefficients
-#   coef    : Lasso estimated coefficients
-#   unb.coef: Unbiased coefficient estimates
-#   low.lim : Lower limits of confidence intervals
-#   up.lim  : upper limit of confidence intervals
-#   pvals   : p-values for the coefficients            
+#   beta_hat : Unbiased estimates of the first k coefficients
+#   cov_hat  : Their k x k covariance matrix
+#   addlength: Bound on the remaining bias of each of them
 #
   p <- ncol(X);
   n <- nrow(X);
@@ -584,17 +568,11 @@ SSLassok <- function (X, y, k, alpha=0.05, lambda = NULL, mu = NULL, intercept =
   }else{
     tmp <- 0
   }
-  # if ((n>=2*p)&&(tmp>=1e-4)){
-  #   M <- solve(sigma.hat)
-  # }else{
-  #   M <- InverseLinfty(sigma.hat, n, resol=resol, mu=mu, maxiter=maxiter, threshold=threshold, verbose=verbose);
-  # }
   Mk = InverseLinftyKCoords(sigma.hat, n, k, resol=resol, mu=mu, maxiter=maxiter, threshold=threshold, verbose=verbose)
 
   unbiased.Lasso <- as.numeric(htheta[1:k] + (Mk%*%t(Xb)%*%(y - Xb %*% htheta))/n);
   
   A <- Mk %*% sigma.hat %*% t(Mk);
-  # noise <- NoiseSd(unbiased.Lasso, A, n );
   s.hat <- 1;
   
   interval.sizes <- qnorm(1-(alpha/2))*s.hat*sqrt(diag(A))/(sqrt(n));
@@ -612,7 +590,6 @@ SSLassok <- function (X, y, k, alpha=0.05, lambda = NULL, mu = NULL, intercept =
     addlength[i] <- sqrt(sum(effectivemuvec*effectivemuvec))*lambda;
   }  
  
-  # htheta <- htheta*col.norm;
   unbiased.Lasso <- unbiased.Lasso*col.norm[1:k];
   interval.sizes <- interval.sizes*col.norm[1:k];
   addlength <- addlength*col.norm[1:k];
@@ -634,7 +611,8 @@ SSLassok <- function (X, y, k, alpha=0.05, lambda = NULL, mu = NULL, intercept =
 SSLassoFirstCoordAdjusted <- function (X, y, alpha=0.05, lambda = NULL, mu = NULL, intercept = FALSE, 
                      resol=1.3, maxiter=50, threshold=1e-2, verbose = TRUE) {
 #
-# Compute confidence intervals and p-values.
+# Confidence interval for the first coefficient only, widened by a bound on the remaining bias.
+# Assumes noise variance 1.
 #
 # Args:
 #   X     :  design matrix
@@ -648,13 +626,9 @@ SSLassoFirstCoordAdjusted <- function (X, y, alpha=0.05, lambda = NULL, mu = NUL
 #   verbose : verbose?
 #
 # Returns:
-#   noise.sd: Estimate of the noise standard deviation
-#   norm0   : Estimate of the number of 'significant' coefficients
-#   coef    : Lasso estimated coefficients
-#   unb.coef: Unbiased coefficient estimates
-#   low.lim : Lower limits of confidence intervals
-#   up.lim  : upper limit of confidence intervals
-#   pvals   : p-values for the coefficients            
+#   unb.coef: Unbiased estimate of the first coefficient
+#   low.lim : Lower limit of the confidence interval
+#   up.lim  : Upper limit of the confidence interval
 #
   p <- ncol(X);
   n <- nrow(X);
@@ -679,17 +653,10 @@ SSLassoFirstCoordAdjusted <- function (X, y, alpha=0.05, lambda = NULL, mu = NUL
   }else{
     tmp <- 0
   }
-  # if ((n>=2*p)&&(tmp>=1e-4)){
-  #   M1 <- solve(sigma.hat)[1,]
-  # }else{
-  #   M1 <- InverseLinftyFirstCoord(sigma.hat, n, resol=resol, mu=mu, maxiter=maxiter, threshold=threshold, verbose=verbose);
-  # }
   M1 = InverseLinftyFirstCoord(sigma.hat, n, resol=resol, mu=mu, maxiter=maxiter, threshold=threshold, verbose=verbose)
   
   unbiased.Lasso <- as.numeric(htheta[1] + (M1%*%t(Xb)%*%(y - Xb %*% htheta))/n);
   A <- t(M1) %*% sigma.hat %*% M1;
-  # noise <- NoiseSd(unbiased.Lasso, A, n );
-  # s.hat <- noise$sd;
   s.hat = 1
   nz = sum(htheta != 0)
   
@@ -706,7 +673,6 @@ SSLassoFirstCoordAdjusted <- function (X, y, alpha=0.05, lambda = NULL, mu = NUL
   effectivemuvec <- effectivemuvec[0:(nz-1)];
   addlength <- sqrt(sum(effectivemuvec*effectivemuvec))*lambda;
  
-  # print(addlength)
   htheta <- htheta*col.norm[1];
   unbiased.Lasso <- unbiased.Lasso*col.norm[1];
   interval.sizes <- interval.sizes*col.norm[1];
@@ -718,7 +684,6 @@ SSLassoFirstCoordAdjusted <- function (X, y, alpha=0.05, lambda = NULL, mu = NUL
     interval.sizes <- interval.sizes[2:pp];
     addlength <- addlength[2:pp];
   }  
- # p.vals <- 2*(1-pnorm(sqrt(n)*abs(unbiased.Lasso)/(s.hat*col.norm[(pp-p+1):pp]*sqrt(diag(A[(pp-p+1):pp,(pp-p+1):pp])))))
              
   returnList <- list("unb.coef" = unbiased.Lasso,
                      "low.lim" = unbiased.Lasso - interval.sizes - addlength,
@@ -730,7 +695,8 @@ SSLassoFirstCoordAdjusted <- function (X, y, alpha=0.05, lambda = NULL, mu = NUL
 SSLassoKnownSigmaK <- function (X, y, Sigma, k, alpha=0.05, lambda = NULL, mu = NULL, intercept = FALSE, 
                      resol=1.3, maxiter=50, threshold=1e-2) {
 #
-# Compute confidence intervals and p-values.
+# Inference for the first k coefficients with the inverse of the true feature covariance in place
+# of the estimate M.
 #
 # Args:
 #   X     :  design matrix
@@ -744,13 +710,10 @@ SSLassoKnownSigmaK <- function (X, y, Sigma, k, alpha=0.05, lambda = NULL, mu = 
 #   verbose : verbose?
 #
 # Returns:
-#   noise.sd: Estimate of the noise standard deviation
-#   norm0   : Estimate of the number of 'significant' coefficients
-#   coef    : Lasso estimated coefficients
-#   unb.coef: Unbiased coefficient estimates
-#   low.lim : Lower limits of confidence intervals
-#   up.lim  : upper limit of confidence intervals
-#   pvals   : p-values for the coefficients            
+#   beta_hat        : Unbiased estimate(s) of the first k coefficients
+#   cov_hat         : Their k x k covariance matrix (k > 1)
+#   add_length      : Bound on the remaining bias of each of them (k > 1)
+#   low.lim, up.lim : Limits of the confidence interval (k = 1)
 #
   p <- ncol(X);
   n <- nrow(X);
