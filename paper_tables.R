@@ -51,7 +51,8 @@ scenario_rows = function(file, name, description, highlight){
   bold_error = is_smallest(colMeans(error), valid)
   bold_size = is_smallest(colMeans(size)/scale, valid & coverage > MIN_COVERAGE)
 
-  first_column = if(is.na(name)) description else c(paste0('$(', name, ')$'), description)
+  # Anything after an underscore only tells the raw files of variants of a scenario apart.
+  first_column = if(is.na(name)) description else c(paste0('$(', sub('_.*', '', name), ')$'), description)
   n_rows = max(length(methods), length(first_column))
   first_column = c(first_column, rep('', n_rows - length(first_column)))
   cells = cbind(METHOD_NAMES[methods], sprintf('%.3f', coverage), format_entries(error, bold=bold_error),
