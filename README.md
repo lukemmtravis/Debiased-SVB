@@ -15,11 +15,14 @@ This repo contains functions to fit the methods explored in our paper.
 
 * `example.R` contains an example of how to make simulated data and fit various methods to it.
 
-* `experiment.R` contains the code to run our 1D experiments. Running this with `n_replicates` set to 500 will produce Table 1 of our paper.
+* The scripts below produce the simulation tables. Run them from the root of the repository, for example `CORES=4 Rscript experiment.R`. The environment variable `N_REPLICATES` sets the number of simulated datasets. The noise level is treated as known. Each script sets its random seeds, saves the metrics of every dataset in `results/raw`, and writes a LaTeX table to `results`.
 
-* `experiment_k.R` contains the code to run our higher dimensional experiments. Running this with `n_replicates` set to 500 will produce Table 2 of our paper.
-
-* `riboflavin_experiment.R` contains the code to run our riboflavin experiments. Running this with `n_replicates` set to 100 will produce Table 3 of our paper.
+  * `experiment.R`: one-dimensional simulations, Table 1 of the paper.
+  * `experiment_k.R`: multi-dimensional simulations with autoregressive correlation, Table 2 of the paper.
+  * `experiment_supplement.R`: additional one-dimensional scenarios (vii) to (xvi) in the supplement.
+  * `experiment_priors.R`: comparison of the priors on g in the supplement.
+  * `mean_v_sample.R`: table and figure in the supplement on replacing the nuisance samples by their posterior mean.
+  * `riboflavin_experiment.R`: simulated responses with the riboflavin covariates in the supplement. `N_COLUMNS` sets the number of columns that take turns as the column of interest.
 
 * `set_plots.R` contains an example of how to plot the 2-dimensional credible regions.
 

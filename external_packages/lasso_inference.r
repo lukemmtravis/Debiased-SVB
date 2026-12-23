@@ -287,7 +287,7 @@ NoiseSd <- function( yh, A, n ){
 }
 
 
-SqrtLasso <- function( X, y, lambda, intercept = TRUE, maxiter = 200, tol = 1e-6 ){
+SqrtLasso <- function( X, y, lambda, intercept = TRUE, maxiter = 200, tol = 1e-5 ){
 #
 # Square root Lasso: minimise sqrt(RSS/n) + lambda * ||theta||_1.
 #

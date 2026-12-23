@@ -8,7 +8,7 @@ library(VGAM)
 library(mvtnorm)
 library(truncnorm)
 library(pbapply)
-library(mcreplicate)
+library(parallel)
 
 library(sparsevb)
 # library(sparsevb2) Must install this and load sparsevb2 if want to use mf2.fit.
@@ -75,6 +75,8 @@ make_beta = function(p, s0, k = 1, beta_0_1 = NA, signal_size = NA, signal_schem
     		beta_0[S_0] = rnorm(s0)  
 			}else if(signal_scheme=='uniform'){
 				beta_0[S_0] = runif(s0, -5, 5)
+			}else if(signal_scheme=='uniform_1'){
+				beta_0[S_0] = runif(s0, -1, 1)
 			}else if(signal_scheme=='very_weak'){
 				if(s0 < 10){
 					stop('For very_weak signal_scheme, s0 must be larger than 10')
@@ -85,7 +87,7 @@ make_beta = function(p, s0, k = 1, beta_0_1 = NA, signal_size = NA, signal_schem
 				beta_0[strong_indices] = log(p)/s0 
 				return(beta_0)
 			}else{
-				stop('signal_scheme, must be one in {normal, uniform, very_weak}.')
+				stop('signal_scheme, must be one in {normal, uniform, uniform_1, very_weak}.')
 			}
     }else{
       beta_0[S_0] = signal_size
@@ -181,8 +183,10 @@ sample_from_VB_posterior = function(n, mu, sigma, gamma){
 	return(samples)
 }
 
-isvb.fit = function(X, Y, n_samples = 1000, lambda = NA, k = 1){
+isvb.fit = function(X, Y, n_samples = 1000, lambda = NA, k = 1, randomize = TRUE){
 	# Fit the I-SVB method on the first k coordinates.
+	# randomize = FALSE (k = 1 only) replaces the samples of the other coordinates by their VB
+	# posterior mean. For k = 1 the posterior samples of beta_1 are returned as `samples`.
 	t_1 = Sys.time()
 	n = dim(X)[1]
 	p = dim(X)[2]
@@ -217,6 +221,9 @@ isvb.fit = function(X, Y, n_samples = 1000, lambda = NA, k = 1){
 		                                                mu = mu_hat,
 		                                                sigma = sigmas_hat,
 		                                                gamma = gammas_hat)
+		if(!randomize){
+			beta_minus_1_samples = matrix(mu_hat*gammas_hat, nrow=n_samples, ncol=p-1, byrow=TRUE)
+		}
 		
 		
 		#compute gammas (from DY paper, so call them gamma_prime)
@@ -236,6 +243,7 @@ isvb.fit = function(X, Y, n_samples = 1000, lambda = NA, k = 1){
 	    t_2 = Sys.time()
 	    return(list(beta_hat=beta_hat,
 	    			CI=as.numeric(credible_interval),
+	    			samples=posterior_samples_beta_1,
 	    			fit_time=as.numeric(difftime(t_2, t_1, units = 'secs'))))	
 	}else{
 		A_k = X[,1:k]
@@ -671,7 +679,7 @@ zz.score.vector = function(x_1, X_minus_1, eta_star, kappa_0 = 0.25, kappa_1 = 0
 	return(Z[,chosen])
 }
 
-zz.ldpe.fit = function(X, Y, k = 1, n_restricted = 0){
+zz.ldpe.fit = function(X, Y, k = 1, n_restricted = 0, sigma = 1){
 	# Fit the low-dimensional projection estimator (LDPE) of Zhang & Zhang (2014) for beta_1.
 	#
 	# Args:
@@ -679,6 +687,8 @@ zz.ldpe.fit = function(X, Y, k = 1, n_restricted = 0){
 	#   k:            only k = 1 is implemented
 	#   n_restricted: number m of columns most correlated with x_1 that are projected out before
 	#                 computing the score vector. 0 gives the LDPE and m > 0 the restricted LDPE.
+	#   sigma:        noise standard deviation used in the interval. The simulations rescale the data
+	#                 so that it is 1. NA uses the scaled lasso estimate, as Zhang & Zhang do.
 	# Returns: list with beta_hat, CI (95% confidence interval) and fit_time (seconds)
 	if(k != 1){
 		stop('Only implemented for k = 1')
@@ -701,9 +711,12 @@ zz.ldpe.fit = function(X, Y, k = 1, n_restricted = 0){
 	}
 	z_1 = zz.score.vector(x_1_proj, W, eta_star=sqrt(2*log(p)))
 
+	if(is.na(sigma)){
+		sigma = init$sigma
+	}
 	z_1_x_1 = sum(z_1*x_1)
 	beta_hat = init$beta[1] + sum(z_1*(Y - X %*% init$beta))/z_1_x_1
-	std_err = init$sigma*sqrt(sum(z_1^2))/abs(z_1_x_1)
+	std_err = sigma*sqrt(sum(z_1^2))/abs(z_1_x_1)
 	CI = beta_hat + c(-1, 1)*qnorm(0.975)*std_err
 	t_2 = Sys.time()
 	return(list(beta_hat=beta_hat,
@@ -717,16 +730,17 @@ zz.rldpe.fit = function(X, Y, k = 1){
 	return(zz.ldpe.fit(X, Y, k=k, n_restricted=4))
 }
 
-zz.hdi.fit = function(X, Y, k = 1){
+zz.hdi.fit = function(X, Y, k = 1, sigma = 1){
 	# Fit the desparsified lasso with hdi::lasso.proj and its default settings (initial lasso with
-	# cross-validated lambda.1se, and the matching noise estimate).
+	# cross-validated lambda.1se).
 	#
 	# lasso.proj computes a score vector for all p columns, which is far too slow for simulations.
 	# We only need the first, so we compute that one and pass it through the argument Z. The penalty
 	# is chosen by cross-validation for column 1 alone, where the package shares one penalty
 	# between all columns. The other columns of Z are placeholders and do not affect beta_1.
 	#
-	# Arguments and return value as in zz.ldpe.fit.
+	# sigma is the noise standard deviation, 1 in the simulations. NULL uses the package's estimate.
+	# Other arguments and return value as in zz.ldpe.fit.
 	if(k != 1){
 		stop('Only implemented for k = 1')
 	}
@@ -735,7 +749,8 @@ zz.hdi.fit = function(X, Y, k = 1){
 	cv_fit = cv.glmnet(X_std[,-1], X_std[,1])
 	Z = X_std
 	Z[,1] = X_std[,1] - predict(cv_fit, X_std[,-1], s='lambda.min')
-	fit = hdi::lasso.proj(X, as.numeric(Y), Z=Z, suppress.grouptesting=TRUE)
+	# lasso.proj warns whenever sigma is supplied, which is intended here.
+	fit = suppressWarnings(hdi::lasso.proj(X, as.numeric(Y), Z=Z, sigma=sigma, suppress.grouptesting=TRUE))
 	beta_hat = as.numeric(fit$bhat[1])
 	CI = beta_hat + c(-1, 1)*qnorm(0.975)*as.numeric(fit$se[1])
 	t_2 = Sys.time()
@@ -1004,6 +1019,10 @@ oracle.fit = function(X, Y, S0, k = 1){
 	if(k == 1){
 		gamma=0.95
 		t_1 = Sys.time()
+		if(!(1 %in% S0)){
+			# The oracle knows that beta_1 is zero.
+			return(list(beta_hat = 0, CI = c(0, 0), fit_time = as.numeric(difftime(Sys.time(), t_1, units = 'secs'))))
+		}
 		X_S0 = X[,S0]
 		oracle_centering = (solve(t(X_S0) %*% X_S0) %*% t(X_S0) %*% Y)[1]
 		oracle_matrix = solve(t(X_S0) %*% X_S0)
@@ -1246,19 +1265,11 @@ sample_fits = function(n, p, s0, noise_var=1, noise='gaussian',
 	Y = dat$Y
 	beta_0 = dat$beta_0	
 
-	# Noise estimation and normalisation the same for all appraoches
-	if(noise_var != 1){
-		mod = cv.glmnet(X, Y)
-	  fit = glmnet(X, Y, lambda = mod$lambda.min)
-	  yhat = X %*% fit$beta
-	  sigma_hat = sqrt((1/(n - s0)) * sum((yhat - Y)**2) )
-	  X_scaled = X/sigma_hat
-	  Y_scaled = Y/sigma_hat	
-	}else{
-		X_scaled = X
-		Y_scaled = Y
-	}
-	
+	# The noise level is treated as known. Every method is fitted to data rescaled to have noise
+	# variance 1, and assumes that value.
+	X_scaled = X/sqrt(noise_var)
+	Y_scaled = Y/sqrt(noise_var)
+
 	# use anonymous functions to place 'oracle' quantities as necessary
 	if('oracle' %in% names(fits)){
 		S0 = which(beta_0!=0)
@@ -1301,12 +1312,16 @@ estimate_stats = function(n, p, s0, beta_0_1, noise_var=1, noise='gaussian',
 					   signal_size = NA, signal_scheme = 'normal',
 					   feature_correlation = 0, block_size = NA, rescale_first_column = FALSE, AR = FALSE, randomized_coords=TRUE,
 					   n_replicates = 100, mc.cores = 1,
-					   k = 1, dataset = 'generated', index = 1, override_core_warning=FALSE){
+					   k = 1, dataset = 'generated', index = 1, override_core_warning=FALSE,
+					   seed = 1, save_to = NA){
 	'
 	Sample data according to params given in the function. 
 	Fit each method supplied in fits to X and Y
 	fits should be a list of functions which take X and Y and return.
 	Returns mean and sd of metrics over n_replicates realisations.
+	Replicate i uses random seed `seed` + i, so results do not depend on the number of cores.
+	If save_to is a file name, the metrics of every replicate are saved there, and an existing file
+	is loaded instead of being recomputed.
 	'
 	cat('\n---------------------------',
 		'\nRunning experiment with:',
@@ -1322,12 +1337,36 @@ estimate_stats = function(n, p, s0, beta_0_1, noise_var=1, noise='gaussian',
 		stop('Are you sure you want to use more than 8 cores?
 		 If so, call this funciton with override_core_warning=TRUE')
 	}
-	reps = mc_replicate(n_replicates,
-	 sample_fits(n, p, s0, noise_var, noise,
-					   fits, beta_0_1, signal_size, signal_scheme,
-					   feature_correlation, block_size, rescale_first_column, AR, randomized_coords, k, dataset, index),
-	 mc.cores=mc.cores
-	 )
+	if(!is.na(save_to) && file.exists(save_to)){
+		reps = readRDS(save_to)
+	}else{
+		reps = mclapply(1:n_replicates, function(i){
+			set.seed(seed + i)
+			fit_warnings = c()
+			metrics = withCallingHandlers(
+				sample_fits(n, p, s0, noise_var, noise,
+						   fits, beta_0_1, signal_size, signal_scheme,
+						   feature_correlation, block_size, rescale_first_column, AR, randomized_coords, k, dataset, index),
+				warning = function(w){
+					fit_warnings <<- c(fit_warnings, conditionMessage(w))
+					invokeRestart('muffleWarning')
+				})
+			return(c(metrics, list(warnings=fit_warnings)))
+		}, mc.cores=mc.cores, mc.preschedule=FALSE)
+		failed = sapply(reps, inherits, 'try-error')
+		if(any(failed)){
+			stop('Replicate ', which(failed)[1], ' failed: ', reps[[which(failed)[1]]])
+		}
+		if(!is.na(save_to)){
+			dir.create(dirname(save_to), recursive=TRUE, showWarnings=FALSE)
+			saveRDS(reps, save_to)
+		}
+	}
+	all_warnings = unlist(lapply(reps, function(r) r$warnings))
+	if(length(all_warnings) > 0){
+		cat('Warnings raised by the fits:\n')
+		print(table(all_warnings))
+	}
 	print('Finished replicates.')
 	if(k == 1){
 		metrics = 		c('hit', 'mae', 'length','time')
@@ -1340,11 +1379,11 @@ estimate_stats = function(n, p, s0, beta_0_1, noise_var=1, noise='gaussian',
 	results_sds=list()
 	for(i in c(1:length(metrics))){
 		metric=metrics[i]
-		met_mean = apply(do.call(rbind, reps[metric,]), 2, mean)
+		met_mean = apply(do.call(rbind, lapply(reps, function(r) r[[metric]])), 2, mean)
 		results = append(results, list(met_mean))
 		
 		if(compute_sd[i]){
-			met_sd = apply(do.call(rbind, reps[metric,]), 2, sd)
+			met_sd = apply(do.call(rbind, lapply(reps, function(r) r[[metric]])), 2, sd)
 			results_sds = append(results_sds, list(met_sd))
 		}
 	}
