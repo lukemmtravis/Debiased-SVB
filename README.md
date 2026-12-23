@@ -40,7 +40,7 @@ The experiment scripts can be run in any order. Each one sets its random seeds, 
 |---|---|---|---|
 | 1 | `experiment.R` | Table 1, one-dimensional simulations | 2 hours |
 | 1 | `experiment_k.R` | Table 2, multi-dimensional simulations with autoregressive correlation | 1.3 hours |
-| 1 | `experiment_supplement.R` | supplement, scenarios (vii) to (xvi) | 2 hours |
+| 1 | `experiment_supplement.R` | supplement, scenarios (vii) to (xvi) | 2.3 hours |
 | 1 | `experiment_priors.R` | supplement, comparison of the priors on the coefficient of interest | 45 minutes |
 | 1 | `mean_v_sample.R` | supplement, table and figure on replacing the nuisance samples by their mean | 3 minutes |
 | 1 | `riboflavin_experiment.R` | supplement, simulated responses with the riboflavin covariates | 17 hours |
