@@ -67,6 +67,7 @@ For example, `CORES=4 Rscript experiment.R`. These environment variables change 
   * `sparsevb_0.1.0.tar.gz`: variational Bayes for sparse regression, used by I-SVB and mean-field variational Bayes.
   * `sparsevb2_0.1.0.tar.gz`: a variant of `sparsevb` with a slab only on the first coefficient. The scripts do not use it.
 * `data/`
+  * `DATA_DICTIONARY.md`: the meaning and format of every variable in the two data files.
   * `riboflavin.csv`: the riboflavin data of Bühlmann, Kalisch and Meier (2014), with one column for each of the 71 observations. The first row is the log riboflavin production rate and the others are the log expression levels of 4088 genes.
   * `riboflavin_normalized.csv`: the expression levels, one row per observation, with every gene centred and scaled to variance 1. The experiment uses this file.
 * `results/`: tables and figures written by the scripts, and in `results/raw` the metrics of every simulated dataset.
