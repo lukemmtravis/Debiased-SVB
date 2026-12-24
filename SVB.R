@@ -1383,11 +1383,19 @@ estimate_stats = function(n, p, s0, beta_0_1, noise_var=1, noise='gaussian',
 	results_sds=list()
 	for(i in c(1:length(metrics))){
 		metric=metrics[i]
-		met_mean = apply(do.call(rbind, lapply(reps, function(r) r[[metric]])), 2, mean)
+		values = do.call(rbind, lapply(reps, function(r) r[[metric]]))
+		# ZZ (hdi) has no interval when its initial lasso selects at least n features, because its estimate
+		# of the noise level is then undefined. Such datasets are left out of the averages and reported here.
+		undefined = colSums(is.na(values))
+		if(any(undefined > 0)){
+			cat('Datasets left out of', metric, 'because it is undefined:\n')
+			print(undefined[undefined > 0])
+		}
+		met_mean = colMeans(values, na.rm=TRUE)
 		results = append(results, list(met_mean))
 		
 		if(compute_sd[i]){
-			met_sd = apply(do.call(rbind, lapply(reps, function(r) r[[metric]])), 2, sd)
+			met_sd = apply(values, 2, sd, na.rm=TRUE)
 			results_sds = append(results_sds, list(met_sd))
 		}
 	}
