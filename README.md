@@ -44,7 +44,7 @@ The experiment scripts can be run in any order. Each one sets its random seeds, 
 | 1 | `experiment_priors.R` | supplement, comparison of the priors on the coefficient of interest | 45 minutes |
 | 1 | `mean_v_sample.R` | supplement, table and figure on replacing the nuisance samples by their mean | 3 minutes |
 | 1 | `riboflavin_experiment.R` | supplement, simulated responses with the riboflavin covariates | 17 hours |
-| 2 | `paper_tables.R` | `results/paper_*.tex`, the tables above in the layout of the paper, except riboflavin | seconds |
+| 2 | `paper_tables.R` | `results/paper_*.tex`, the tables above in the layout of the paper | seconds |
 | any | `set_plots.R` | the figure with credible regions in the paper and the three related figures in the supplement | 1 minute |
 
 For example, `CORES=4 Rscript experiment.R`. These environment variables change the settings:
