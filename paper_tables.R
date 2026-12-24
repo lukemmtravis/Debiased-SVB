@@ -135,3 +135,41 @@ write_table('results/paper_priors_s10.tex', 'priors_', list(
 
 write_table('results/paper_vb_mean.tex', 'vb_mean', list('$(100, 200, 10, \\log n, \\log n, 0, 1)$'), header_1d,
             replicates=1000, highlight=FALSE)
+
+riboflavin_rows = function(files, name, description){
+  # LaTeX rows for one riboflavin scenario, which has one raw file per column of interest. Means and
+  # standard deviations are computed for each column and then averaged over the columns. Datasets where a
+  # method has no interval are left out, see estimate_stats in SVB.R.
+  replicates = lapply(files, readRDS)
+  average = function(metric, summary){
+    colMeans(do.call(rbind, lapply(replicates, function(r) apply(read_metric(r, metric), 2, summary, na.rm=TRUE))))
+  }
+  coverage = average('hit', mean)
+  methods = names(coverage)
+  valid = methods != 'oracle'
+  entries = function(metric, eligible){
+    means = average(metric, mean)
+    text = sprintf('%.3f $\\pm$ %.3f', means, average(metric, sd))
+    return(ifelse(is_smallest(means, eligible), paste0('\\textbf{', text, '}'), text))
+  }
+  first_column = c(paste0('{\\texttt riboflavin} $(', name, ')$'), description, rep('', length(methods) - 2))
+  cells = cbind(first_column, METHOD_NAMES[methods], sprintf('%.3f', coverage), entries('mae', valid),
+                entries('length', valid & coverage > MIN_COVERAGE), entries('time', rep(FALSE, length(methods))))
+  return(paste0(apply(cells, 1, paste, collapse=' & '), '\\\\'))
+}
+
+# As in riboflavin_experiment.R.
+n_columns = as.integer(Sys.getenv('N_COLUMNS', '100'))
+n_replicates_riboflavin = as.integer(Sys.getenv('N_REPLICATES', '100'))
+riboflavin_files = lapply(c(i='i', ii='ii'), function(name){
+  list.files('results/raw', paste0('^riboflavin_', name, '_[0-9]+_', n_replicates_riboflavin, '\\.rds$'), full.names=TRUE)
+})
+if(all(lengths(riboflavin_files) == n_columns)){
+  writeLines(c('\\begin{tabular}{r|r|cccc}', '\\toprule',
+               'Scenario $(n, p, s_0, \\beta_j^0, \\beta_k^0)$ & Method & Cov. & MAE & Length & Time\\\\', '\\hline',
+               riboflavin_rows(riboflavin_files$i, 'i', '$(71, 4088, 5, \\log n, \\log n)$'), '\\hline',
+               riboflavin_rows(riboflavin_files$ii, 'ii', '$(71, 4088, 5, 0, \\log n)$'),
+               '\\bottomrule', '\\end{tabular}'), 'results/paper_riboflavin.tex')
+}else{
+  cat('Skipped results/paper_riboflavin.tex because of missing columns:', lengths(riboflavin_files), 'found\n')
+}
