@@ -72,3 +72,8 @@ For example, `CORES=4 Rscript experiment.R`. These environment variables change 
   * `riboflavin_normalized.csv`: the expression levels, one row per observation, with every gene centred and scaled to variance 1. The experiment uses this file.
 * `results/`: tables and figures written by the scripts, and in `results/raw` the metrics of every simulated dataset.
 * `LT_ISNPS_2024.pdf`: presentation about the method.
+* `LICENSE`: the text of the GNU General Public License, version 3.
+
+## Licence
+
+Our code is released under the GNU General Public License, version 3 (see `LICENSE`). The two `sparsevb` packages are under version 3 or later of the same licence. `external_packages/lasso_inference.r` is based on code written by Hamid Javadi, Adel Javanmard, Andrea Montanari and Sven Schmit, and the riboflavin data come from Bühlmann, Kalisch and Meier (2014). Our licence does not cover their original work.
