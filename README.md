@@ -71,5 +71,4 @@ For example, `CORES=4 Rscript experiment.R`. These environment variables change 
   * `riboflavin.csv`: the riboflavin data of Bühlmann, Kalisch and Meier (2014), with one column for each of the 71 observations. The first row is the log riboflavin production rate and the others are the log expression levels of 4088 genes.
   * `riboflavin_normalized.csv`: the expression levels, one row per observation, with every gene centred and scaled to variance 1. The experiment uses this file.
 * `results/`: tables and figures written by the scripts, and in `results/raw` the metrics of every simulated dataset.
-* `set_plots_sandbox.R`, `visualisation.R`: further figures that are not in the paper. `visualisation.R` needs `SASGibbsSampler.cpp`, which is not in this repository.
 * `LT_ISNPS_2024.pdf`: presentation about the method.
